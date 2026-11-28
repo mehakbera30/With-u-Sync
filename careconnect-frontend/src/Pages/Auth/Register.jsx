@@ -1,8 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, LockKeyhole, ShieldCheck } from "lucide-react";
 import api from "../../services/api";
 import ThemeToggle from "../../components/ThemeToggle";
+import PasswordChecklist from "../../components/PasswordChecklist";
+import { useToast } from "../../context/ToastContext";
+import { getPasswordError } from "../../utils/password";
 
 const EMAIL_REGEX = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
 const PHONE_REGEX = /^\d{10}$/;
@@ -20,6 +23,21 @@ const Register = () => {
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({ email: "", phone: "" });
 
+  // Phone OTP step
+  const toast = useToast();
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [demoOtp, setDemoOtp] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+
+  // Count down the "Resend OTP" timer
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+
+    const timer = setTimeout(() => setCooldown((value) => value - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
   const validateDetails = () => {
     if (name.trim().length < 2) return "Please enter your full name.";
     if (!EMAIL_REGEX.test(email.trim())) {
@@ -30,9 +48,42 @@ const Register = () => {
       setFieldErrors((prev) => ({ ...prev, phone: "Phone number must contain exactly 10 digits." }));
       return "Phone number must contain exactly 10 digits.";
     }
-    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(password)) return "Use at least 8 characters with uppercase, lowercase, number and special character.";
+    const passwordError = getPasswordError(password);
+    if (passwordError) return passwordError;
     if (password !== confirmPassword) return "Passwords do not match.";
     return "";
+  };
+
+  // Sends (or re-sends) the OTP to the phone number
+  const sendOtp = async () => {
+    const response = await api.auth.sendRegisterOtp(phone);
+
+    setOtpSent(true);
+    setOtp("");
+    setCooldown(response.resendAfterSeconds || 30);
+    setDemoOtp(response.demoOtp || "");
+    toast.info(response.message || "OTP sent to your phone.");
+  };
+
+  const handleResend = async () => {
+    setError("");
+
+    try {
+      setLoading(true);
+      await sendOtp();
+    } catch (err) {
+      setError(err.message || "Could not resend the OTP.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const changeNumber = () => {
+    setOtpSent(false);
+    setOtp("");
+    setDemoOtp("");
+    setCooldown(0);
+    setError("");
   };
 
   const handleRegister = async (event) => {
@@ -48,24 +99,35 @@ const Register = () => {
 
     try {
       setLoading(true);
+
+      // Step 1: send the OTP
+      if (!otpSent) {
+        await sendOtp();
+        return;
+      }
+
+      // Step 2: verify the OTP and create the account
+      if (!/^\d{6}$/.test(otp)) {
+        setError("Enter the 6-digit OTP sent to your phone.");
+        return;
+      }
+
       const response = await api.auth.register({
         name: name.trim(),
         email: email.trim(),
         phone,
         password,
         role,
+        otp,
       });
 
       if (response.pendingApproval) {
-        alert(response.message);
+        toast.success(response.message || "Registration successful.", 6000);
         navigate("/login");
         return;
       }
 
-      if (response.token && response.user) {
-        localStorage.setItem("careconnect_token", response.token);
-        localStorage.setItem("careconnect_user", JSON.stringify(response.user));
-      }
+      toast.success("Account created successfully. Welcome to WithUSync!");
 
       if (response.user?.role === "doctor") {
         navigate("/doctor/dashboard");
@@ -208,6 +270,7 @@ const Register = () => {
                     minLength={10}
                     maxLength={10}
                     pattern="[0-9]{10}"
+                    disabled={otpSent}
                     autoComplete="tel"
                     className={`w-full px-4 py-3.5 border rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-teal-100 transition ${fieldErrors.phone ? "border-rose-400 focus:border-rose-500" : "border-slate-200 dark:border-slate-700 focus:border-teal-500"}`}
                     required
@@ -225,7 +288,7 @@ const Register = () => {
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Strong password"
+                    placeholder="Create a strong password"
                     autoComplete="new-password"
                     minLength={8}
                     className="w-full px-4 py-3.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100 transition"
@@ -248,6 +311,8 @@ const Register = () => {
                 </div>
               </div>
 
+              <PasswordChecklist password={password} />
+
               <div>
                 <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Register As</label>
                 <select
@@ -256,17 +321,63 @@ const Register = () => {
                   className="w-full px-4 py-3.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100 transition"
                 >
                   <option value="patient">Patient</option>
-                  <option value="doctor">Doctor</option>
+                  <option value="doctor">Doctor (needs approval)</option>
                 </select>
-                <p className="text-xs text-slate-400 mt-1.5">Admin access is restricted to the authorized administrator account.</p>
               </div>
+
+              {otpSent && (
+                <div className="rounded-xl border border-teal-200 dark:border-teal-900 bg-teal-50/60 dark:bg-teal-950/30 p-4 space-y-3">
+                  <p className="text-sm text-slate-700 dark:text-slate-200">
+                    We sent a 6-digit OTP to <b>+91 ******{phone.slice(-4)}</b>. It is valid for 5 minutes.
+                  </p>
+
+                  {demoOtp && (
+                    <p className="text-xs rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">
+                      Demo mode: no SMS service is connected, so your OTP is shown here: <b className="tracking-widest">{demoOtp}</b>
+                    </p>
+                  )}
+
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    autoFocus
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-full px-4 py-3.5 text-center text-lg tracking-[0.4em] border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-800 dark:text-white outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100 transition"
+                  />
+
+                  <div className="flex items-center justify-between text-sm">
+                    <button type="button" onClick={changeNumber} className="text-slate-500 hover:text-teal-600">
+                      Change number
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleResend}
+                      disabled={cooldown > 0 || loading}
+                      className="text-teal-600 font-semibold disabled:text-slate-400 disabled:cursor-not-allowed"
+                    >
+                      {cooldown > 0 ? `Resend OTP in ${cooldown}s` : "Resend OTP"}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <button
                 type="submit"
                 disabled={loading}
                 className="w-full bg-teal-600 text-white py-3.5 rounded-xl font-semibold hover:bg-teal-700 transition shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {loading ? "Creating account..." : "Create Account"}
+                {loading
+                  ? otpSent
+                    ? "Creating account..."
+                    : "Sending OTP..."
+                  : otpSent
+                  ? "Verify OTP & Create Account"
+                  : "Send OTP"}
               </button>
             </form>
           <p className="text-center text-slate-500 dark:text-slate-400 mt-7">

@@ -43,6 +43,11 @@ const userSchema = new mongoose.Schema(
       default: "",
       trim: true,
     },
+    // true once the phone number has been confirmed with an OTP
+    phoneVerified: {
+      type: Boolean,
+      default: false,
+    },
     // Doctors who self-register must be approved by the admin.
     // Defaults to true so existing / admin-created accounts keep working.
     isApproved: {

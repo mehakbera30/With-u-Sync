@@ -1,9 +1,10 @@
-import React, { Suspense, lazy, useEffect } from "react";
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import React, { Suspense, lazy, useEffect, useRef } from "react";
+import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { getStoredToken, getStoredUser } from "../services/api";
 
 // ================= PUBLIC =================
 import Home from "../Pages/Home";
+import { ToastProvider, useToast } from "../context/ToastContext";
 
 // ================= AUTH =================
 const Login = lazy(() => import("../Pages/Auth/Login"));
@@ -70,6 +71,47 @@ const ScrollToTop = () => {
   return null;
 };
 
+// All tabs of a browser share ONE login. If you log in as a different user (or log
+// out) in another tab, this tab would suddenly be checked against the new user and
+// bounce to the wrong portal. Instead, tell the person and refresh this tab cleanly.
+const SessionWatcher = () => {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const handled = useRef(false);
+
+  useEffect(() => {
+    const onStorage = (event) => {
+      const isSessionKey =
+        event.key === null ||
+        event.key === "careconnect_token" ||
+        event.key === "careconnect_user";
+
+      const inPortal = /^\/(patient|doctor|admin)(\/|$)/.test(
+        window.location.pathname
+      );
+
+      if (!isSessionKey || !inPortal || handled.current) return;
+
+      handled.current = true;
+
+      if (!localStorage.getItem("careconnect_token")) {
+        toast.info("You were logged out in another tab.");
+        navigate("/", { replace: true });
+        handled.current = false;
+        return;
+      }
+
+      toast.info("Your login changed in another tab. Refreshing this page...");
+      setTimeout(() => window.location.reload(), 1500);
+    };
+
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [navigate, toast]);
+
+  return null;
+};
+
 // Small placeholder shown while a page's code loads
 const PageLoader = () => (
   <div className="min-h-screen flex items-center justify-center">
@@ -79,8 +121,9 @@ const PageLoader = () => (
 
 const AppRoutes = () => {
   return (
-    <>
+    <ToastProvider>
     <ScrollToTop />
+    <SessionWatcher />
     <Suspense fallback={<PageLoader />}>
     <Routes>
 
@@ -233,7 +276,7 @@ const AppRoutes = () => {
 
     </Routes>
     </Suspense>
-    </>
+    </ToastProvider>
   );
 };
 

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { NavLink } from "react-router-dom";
+import { useToast } from "../context/ToastContext";
 import {
   Menu,
   X,
@@ -13,6 +14,7 @@ import {
 
 const Sidebar = () => {
   const [open, setOpen] = useState(false);
+  const toast = useToast();
 
   return (
     <>
@@ -158,10 +160,11 @@ const Sidebar = () => {
       <div className="px-4 pb-6">
 
         <NavLink
-          to="/login"
+          to="/"
           onClick={() => {
             localStorage.removeItem("careconnect_token");
             localStorage.removeItem("careconnect_user");
+            toast.success("Logged out successfully.");
           }}
           className="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-300 hover:bg-slate-800"
         >

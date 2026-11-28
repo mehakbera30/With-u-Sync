@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, CheckCheck, X } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
-import api from "../services/api";
+import api, { getStoredUser } from "../services/api";
+import { resolveNotificationLink } from "../utils/notificationLinks";
 
 const NotificationBell = () => {
   const navigate = useNavigate();
@@ -66,7 +67,9 @@ const NotificationBell = () => {
 
       if (notification.link) {
         setOpen(false);
-        navigate(notification.link);
+        navigate(
+          resolveNotificationLink(notification.link, getStoredUser()?.role)
+        );
       }
     } catch (error) {
       console.error("Mark notification read error:", error);
@@ -88,14 +91,14 @@ const NotificationBell = () => {
   };
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2 sm:gap-3">
       <ThemeToggle />
 
       <div className="relative" ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="relative w-12 h-12 bg-white dark:bg-slate-900 border border-teal-100 dark:border-slate-700 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-slate-800 transition"
+        className="relative w-10 h-10 sm:w-12 sm:h-12 bg-white dark:bg-slate-900 border border-teal-100 dark:border-slate-700 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-slate-800 transition"
       >
         <Bell size={22} />
 
@@ -107,8 +110,8 @@ const NotificationBell = () => {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-14 w-96 max-w-[calc(100vw-1rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-50 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+        <div className="fixed left-2 right-2 top-20 sm:absolute sm:left-auto sm:right-0 sm:top-14 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-50 overflow-hidden">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
             <div>
               <h3 className="font-semibold text-slate-800 dark:text-white">
                 Notifications
@@ -144,7 +147,7 @@ const NotificationBell = () => {
             </div>
           </div>
 
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-[65dvh] sm:max-h-96 overflow-y-auto">
             {!enabled ? (
               <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                 Turn notifications on from Settings to receive new updates.
@@ -159,7 +162,7 @@ const NotificationBell = () => {
                   type="button"
                   key={notification._id}
                   onClick={() => markRead(notification)}
-                  className={`w-full text-left px-5 py-4 border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition ${
+                  className={`w-full text-left px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition ${
                     notification.read ? "bg-white dark:bg-slate-900" : "bg-teal-50/50 dark:bg-teal-950/30"
                   }`}
                 >
@@ -173,11 +176,11 @@ const NotificationBell = () => {
                     />
 
                     <div className="min-w-0">
-                      <p className="font-medium text-sm text-slate-800 dark:text-white">
+                      <p className="font-medium text-sm text-slate-800 dark:text-white break-words">
                         {notification.title}
                       </p>
 
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 break-words">
                         {notification.message}
                       </p>
 

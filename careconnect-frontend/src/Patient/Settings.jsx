@@ -11,6 +11,7 @@ import Sidebar from "../components/Sidebar";
 import NotificationBell from "../components/NotificationBell";
 import ProfileMenu from "../components/ProfileMenu";
 import api, { getStoredUser } from "../services/api";
+import { getPasswordError } from "../utils/password";
 
 const Settings = () => {
   const [user, setUser] = useState(null);
@@ -149,8 +150,9 @@ const Settings = () => {
       return;
     }
 
-    if (newPassword.length < 6) {
-      alert("New password must be at least 6 characters.");
+    const passwordError = getPasswordError(newPassword);
+    if (passwordError) {
+      alert(passwordError);
       return;
     }
 

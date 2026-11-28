@@ -89,6 +89,27 @@ export const api = {
       }
       return res;
     },
+    // Phone OTP
+    sendRegisterOtp: (phone) =>
+      request("/auth/send-otp", {
+        method: "POST",
+        body: JSON.stringify({ phone }),
+      }),
+    sendLoginOtp: (phone) =>
+      request("/auth/login/send-otp", {
+        method: "POST",
+        body: JSON.stringify({ phone }),
+      }),
+    verifyLoginOtp: async (phone, otp) => {
+      const res = await request("/auth/login/verify-otp", {
+        method: "POST",
+        body: JSON.stringify({ phone, otp }),
+      });
+      if (res.token && res.user) {
+        setAuthSession(res.token, res.user);
+      }
+      return res;
+    },
     me: () => request("/auth/me"),
     updatePassword: (currentPassword, newPassword) =>
       request("/auth/update-password", {

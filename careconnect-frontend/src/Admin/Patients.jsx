@@ -9,7 +9,7 @@ import { displayDoctorName, getInitials } from "../utils/formatters";
 const emptyForm = {
   name: "",
   email: "",
-  password: "password123",
+  password: "",
   phone: "",
   gender: "",
   age: "",
@@ -275,7 +275,7 @@ const Patients = () => {
           <form onSubmit={addPatient} className="p-6 grid md:grid-cols-2 gap-4">
             <Field label="Full Name" value={form.name} onChange={(value) => setForm({ ...form, name: value })} required />
             <Field label="Registered Email" type="email" value={form.email} onChange={(value) => setForm({ ...form, email: value })} required />
-            <Field label="Initial Password" type="password" value={form.password} onChange={(value) => setForm({ ...form, password: value })} required />
+            <Field label="Initial Password (8+ chars with A-z, 0-9 and a symbol)" type="password" value={form.password} onChange={(value) => setForm({ ...form, password: value })} required />
             <Field label="Contact Number" value={form.phone} onChange={(value) => setForm({ ...form, phone: value })} />
             <Field label="Age" type="number" min="0" value={form.age} onChange={(value) => setForm({ ...form, age: value })} />
             <SelectField label="Gender" value={form.gender} onChange={(value) => setForm({ ...form, gender: value })} options={["", "Male", "Female", "Other"]} />

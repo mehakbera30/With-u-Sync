@@ -1,4 +1,5 @@
 const User = require("../models/User");
+const { validatePassword } = require("../utils/passwordPolicy");
 const Appointment = require("../models/Appointment");
 const createNotification = require("../utils/createNotification");
 
@@ -66,7 +67,7 @@ const createDoctor = async (req, res, next) => {
     const {
       name,
       email,
-      password = "password123",
+      password,
       phone = "",
       gender = "",
       specialization = "General Physician",
@@ -81,6 +82,11 @@ const createDoctor = async (req, res, next) => {
         success: false,
         message: "Name, email and password are required",
       });
+    }
+
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      return res.status(400).json({ success: false, message: passwordError });
     }
 
     const existingUser = await User.findOne({
@@ -145,7 +151,7 @@ const createPatient = async (req, res, next) => {
     const {
       name,
       email,
-      password = "password123",
+      password,
       phone = "",
       gender = "",
       age = null,
@@ -158,6 +164,11 @@ const createPatient = async (req, res, next) => {
         success: false,
         message: "Name, email and assigned doctor are required",
       });
+    }
+
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      return res.status(400).json({ success: false, message: passwordError });
     }
 
     const doctor = await User.findOne({

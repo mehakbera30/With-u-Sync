@@ -2,6 +2,8 @@ const crypto = require("crypto");
 const nodemailer = require("nodemailer");
 const User = require("../models/User");
 const generateToken = require("../utils/generateToken");
+const { validatePassword } = require("../utils/passwordPolicy");
+const { issueOtp, verifyOtp } = require("../utils/otpService");
 
 const EMAIL_REGEX = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
 const PHONE_REGEX = /^\d{10}$/;
@@ -23,6 +25,7 @@ const register = async (req, res, next) => {
       clinicLocation,
       condition,
       allergies,
+      otp,
     } = req.body;
 
     const cleanName = String(name || "").trim();
@@ -44,8 +47,9 @@ const register = async (req, res, next) => {
       return res.status(400).json({ success: false, message: "Please provide a valid email address" });
     }
 
-    if (String(password).length < 6) {
-      return res.status(400).json({ success: false, message: "Password must be at least 6 characters" });
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      return res.status(400).json({ success: false, message: passwordError });
     }
 
     if (!PHONE_REGEX.test(cleanPhone)) {
@@ -76,12 +80,26 @@ const register = async (req, res, next) => {
       });
     }
 
+    // The phone number must be confirmed with the OTP that was sent to it
+    if (!otp) {
+      return res.status(400).json({
+        success: false,
+        message: "Please verify your phone number with the OTP",
+      });
+    }
+
+    const otpCheck = await verifyOtp(cleanPhone, "register", otp);
+    if (!otpCheck.ok) {
+      return res.status(400).json({ success: false, message: otpCheck.message });
+    }
+
     const user = new User({
       name: cleanName,
       email: cleanEmail,
       password,
       role,
       phone: cleanPhone,
+      phoneVerified: true,
       gender: gender || "",
       age: age || null,
       bloodGroup: bloodGroup || "",
@@ -93,7 +111,7 @@ const register = async (req, res, next) => {
       user.qualifications = qualifications || "MBBS";
       user.experience = experience || 0;
       user.clinicLocation = clinicLocation || "WithUSync Clinic";
-      // Self-registered doctors must be approved by the admin first
+      // Self-registered doctors must be approved before they can log in
       user.isApproved = false;
     } else {
       user.condition = condition || "";
@@ -108,7 +126,7 @@ const register = async (req, res, next) => {
         success: true,
         pendingApproval: true,
         message:
-          "Registration successful. Your doctor account is awaiting admin approval.",
+          "Registration successful. Your doctor account is awaiting approval.",
       });
     }
 
@@ -147,7 +165,143 @@ const login = async (req, res, next) => {
     if (user.role === "doctor" && user.isApproved === false) {
       return res.status(403).json({
         success: false,
-        message: "Your doctor account is awaiting admin approval.",
+        message: "Your doctor account is awaiting approval.",
+      });
+    }
+
+    const token = generateToken(user._id, user.role);
+    res.json({ success: true, message: "Login successful", token, user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------------------------------------------------------
+// PHONE OTP
+// ---------------------------------------------------------
+
+const cleanPhoneNumber = (value) => String(value || "").replace(/\D/g, "");
+
+// Step 1 of registration: send an OTP to the phone number
+const sendRegisterOtp = async (req, res, next) => {
+  try {
+    const phone = cleanPhoneNumber(req.body.phone);
+
+    if (!PHONE_REGEX.test(phone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Phone number must contain exactly 10 digits",
+      });
+    }
+
+    if (await User.findOne({ phone })) {
+      return res.status(400).json({
+        success: false,
+        message: "An account with this phone number already exists",
+      });
+    }
+
+    const result = await issueOtp(phone, "register");
+
+    if (!result.ok) {
+      return res
+        .status(result.status)
+        .json({ success: false, message: result.message });
+    }
+
+    res.json({
+      success: true,
+      message: `OTP sent to the number ending ${phone.slice(-4)}`,
+      expiresInSeconds: 300,
+      resendAfterSeconds: 30,
+      ...(result.demoCode ? { demoOtp: result.demoCode } : {}),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const canLoginWithOtp = (user) =>
+  user &&
+  user.phoneVerified === true &&
+  !(user.role === "doctor" && user.isApproved === false) &&
+  !(
+    user.role === "admin" &&
+    process.env.ADMIN_EMAIL &&
+    user.email !== process.env.ADMIN_EMAIL.toLowerCase()
+  );
+
+// Login with OTP, step 1: send an OTP. The reply is the same whether or not the
+// number is registered, so phone numbers cannot be looked up.
+const sendLoginOtp = async (req, res, next) => {
+  try {
+    const phone = cleanPhoneNumber(req.body.phone);
+
+    if (!PHONE_REGEX.test(phone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Phone number must contain exactly 10 digits",
+      });
+    }
+
+    const generic = {
+      success: true,
+      message: "If this number is registered and verified, an OTP has been sent.",
+      expiresInSeconds: 300,
+      resendAfterSeconds: 30,
+    };
+
+    const user = await User.findOne({ phone });
+
+    if (!canLoginWithOtp(user)) {
+      return res.json(generic);
+    }
+
+    const result = await issueOtp(phone, "login");
+
+    if (!result.ok) {
+      // Too soon after the previous OTP: answer the same way, send nothing
+      if (result.status === 429) return res.json(generic);
+
+      return res
+        .status(result.status)
+        .json({ success: false, message: result.message });
+    }
+
+    res.json({
+      ...generic,
+      ...(result.demoCode ? { demoOtp: result.demoCode } : {}),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Login with OTP, step 2: check the OTP and sign the user in
+const verifyLoginOtp = async (req, res, next) => {
+  try {
+    const phone = cleanPhoneNumber(req.body.phone);
+    const otp = String(req.body.otp || "").trim();
+
+    if (!PHONE_REGEX.test(phone) || !/^\d{6}$/.test(otp)) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter your 10-digit phone number and the 6-digit OTP",
+      });
+    }
+
+    const check = await verifyOtp(phone, "login", otp);
+
+    if (!check.ok) {
+      return res.status(401).json({ success: false, message: check.message });
+    }
+
+    const user = await User.findOne({ phone });
+
+    if (!canLoginWithOtp(user)) {
+      return res.status(401).json({
+        success: false,
+        message: "Login with OTP is not available for this account",
       });
     }
 
@@ -177,8 +331,9 @@ const updatePassword = async (req, res, next) => {
       return res.status(400).json({ success: false, message: "Please provide both current and new password" });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: "New password must be at least 6 characters" });
+    const newPasswordError = validatePassword(newPassword);
+    if (newPasswordError) {
+      return res.status(400).json({ success: false, message: newPasswordError });
     }
 
     const user = await User.findById(req.user._id).select("+password");
@@ -256,10 +411,11 @@ const resetPassword = async (req, res, next) => {
   try {
     const { newPassword } = req.body;
 
-    if (!newPassword || String(newPassword).length < 6) {
+    const resetPasswordError = validatePassword(newPassword);
+    if (resetPasswordError) {
       return res.status(400).json({
         success: false,
-        message: "New password must be at least 6 characters",
+        message: resetPasswordError,
       });
     }
 
@@ -298,4 +454,7 @@ module.exports = {
   updatePassword,
   forgotPassword,
   resetPassword,
+  sendRegisterOtp,
+  sendLoginOtp,
+  verifyLoginOtp,
 };

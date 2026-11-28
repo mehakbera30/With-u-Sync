@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { LockKeyhole } from "lucide-react";
 import api from "../../services/api";
 import ThemeToggle from "../../components/ThemeToggle";
+import PasswordChecklist from "../../components/PasswordChecklist";
+import { getPasswordError } from "../../utils/password";
 
 const ResetPassword = () => {
   const { token } = useParams();
@@ -18,8 +20,9 @@ const ResetPassword = () => {
     event.preventDefault();
     setError("");
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    const passwordError = getPasswordError(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
 
@@ -78,16 +81,17 @@ const ResetPassword = () => {
             onChange={(e) => setPassword(e.target.value)}
             placeholder="New password"
             required
-            minLength={6}
+            minLength={8}
             className={inputClass}
           />
+          <PasswordChecklist password={password} />
           <input
             type="password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             placeholder="Confirm new password"
             required
-            minLength={6}
+            minLength={8}
             className={inputClass}
           />
           <button

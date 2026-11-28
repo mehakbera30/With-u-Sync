@@ -66,6 +66,19 @@ const resetLimiter = rateLimit({
   },
 });
 
+// Endpoints that send an SMS cost money, so every call counts toward this limit
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV === "production" ? 10 : 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many OTP requests. Please try again in 15 minutes.",
+  },
+});
+
+app.use(["/api/auth/send-otp", "/api/auth/login/send-otp"], otpLimiter);
 app.use(["/api/auth/login", "/api/auth/register"], authLimiter);
 app.use(["/api/auth/forgot-password", "/api/auth/reset-password"], resetLimiter);
 

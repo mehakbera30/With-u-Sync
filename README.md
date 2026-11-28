@@ -1,8 +1,8 @@
 <div align="center">
 
 <h1 align="center">
-  <img src="assets/logo.png" alt="WithUSync logo" width="64" align="left" />
-  WithUSync
+  <img src="assets/logo.png" width="55" valign="middle" alt="WithUSync logo" />
+  &nbsp;WithUSync
 </h1>
 
 **A full-stack healthcare portal that connects patients and doctors.**
